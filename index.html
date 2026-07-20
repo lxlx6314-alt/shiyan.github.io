@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}概览{% endblock %}
+{% block page_title %}概览{% endblock %}
+
+{% block content %}
+<!-- Month selector -->
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <form class="d-flex align-items-center gap-2" method="get">
+        <label class="form-label mb-0 text-nowrap"><i class="bi bi-calendar3"></i></label>
+        <select name="month" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+            {% for m in available_months %}
+            <option value="{{ m }}" {% if m == selected_month %}selected{% endif %}>{{ m }}</option>
+            {% endfor %}
+        </select>
+    </form>
+</div>
+
+<!-- Budget alerts -->
+{% if budget_alerts %}
+<div class="row mb-3">
+    <div class="col-12">
+        <div class="card border-warning">
+            <div class="card-header bg-warning bg-opacity-10 py-2">
+                <i class="bi bi-exclamation-circle text-warning"></i> 预算提醒
+            </div>
+            <div class="card-body py-2">
+                {% for ba in budget_alerts %}
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span>{{ ba.icon }} {{ ba.category }}</span>
+                    <span>
+                        <span class="{% if ba.percent >= 100 %}text-danger fw-bold{% endif %}">
+                            &yen;{{ "%.0f"|format(ba.spent) }} / &yen;{{ "%.0f"|format(ba.budget) }}
+                        </span>
+                        <span class="badge bg-{% if ba.percent >= 100 %}danger{% else %}warning{% endif %} ms-2">
+                            {{ "%.1f"|format(ba.percent) }}%
+                        </span>
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Summary cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card stat-card border-success">
+            <div class="card-body text-center">
+                <div class="stat-label">本月收入</div>
+                <div class="stat-value text-success">&yen;{{ "%.2f"|format(summary.total_income) }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card stat-card border-danger">
+            <div class="card-body text-center">
+                <div class="stat-label">本月支出</div>
+                <div class="stat-value text-danger">&yen;{{ "%.2f"|format(summary.total_expense) }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card stat-card border-primary">
+            <div class="card-body text-center">
+                <div class="stat-label">结余</div>
+                <div class="stat-value text-primary">&yen;{{ "%.2f"|format(summary.total_income - summary.total_expense) }}</div>
+                <small class="text-muted">共 {{ summary.bill_count }} 笔记录</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts row -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header py-2">支出分类</div>
+            <div class="card-body">
+                <canvas id="expensePieChart" height="250"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header py-2">每日支出趋势</div>
+            <div class="card-body">
+                <canvas id="dailyExpenseChart" height="250"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Category breakdown table -->
+<div class="card">
+    <div class="card-header py-2 d-flex justify-content-between">
+        <span>支出明细</span>
+        <a href="/bills?month={{ selected_month }}" class="btn btn-sm btn-link">查看全部</a>
+    </div>
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>分类</th>
+                    <th>金额</th>
+                    <th>占比</th>
+                    <th>笔数</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cat in expense_cats %}
+                <tr>
+                    <td>{{ cat.icon }} {{ cat.name }}</td>
+                    <td class="{% if cat.total > 0 %}text-danger{% endif %}">
+                        &yen;{{ "%.2f"|format(cat.total) }}
+                    </td>
+                    <td>
+                        {% if summary.total_expense > 0 %}
+                        <div class="progress" style="height:6px">
+                            <div class="progress-bar bg-danger" style="width:{{ (cat.total / summary.total_expense * 100)|round(1) }}%"></div>
+                        </div>
+                        <small>{{ "%.1f"|format(cat.total / summary.total_expense * 100) }}%</small>
+                        {% else %}
+                        <small>0%</small>
+                        {% endif %}
+                    </td>
+                    <td>{{ cat.count }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const pieCtx = document.getElementById('expensePieChart').getContext('2d');
+new Chart(pieCtx, {
+    type: 'pie',
+    data: {
+        labels: [{% for c in expense_cats %}'{{ c.icon }} {{ c.name }}',{% endfor %}],
+        datasets: [{
+            data: [{% for c in expense_cats %}{{ c.total }},{% endfor %}],
+            backgroundColor: [
+                '#FF6384','#36A2EB','#FFCE56','#4BC0C0','#9966FF',
+                '#FF9F40','#E7E9ED','#B5724A','#71B37C','#C9CBCF',
+                '#F3622D','#B82E2E'
+            ]
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: { legend: { position: 'right', labels: { boxWidth: 12, padding: 8 } } }
+    }
+});
+{% if daily_expense %}
+const dailyCtx = document.getElementById('dailyExpenseChart').getContext('2d');
+new Chart(dailyCtx, {
+    type: 'line',
+    data: {
+        labels: [{% for d in daily_expense %}'{{ d.bill_date[5:] }}',{% endfor %}],
+        datasets: [{
+            label: '支出',
+            data: [{% for d in daily_expense %}{{ d.total }},{% endfor %}],
+            borderColor: '#dc3545',
+            backgroundColor: 'rgba(220,53,69,0.1)',
+            fill: true,
+            tension: 0.3
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true } }
+    }
+});
+{% endif %}
+</script>
+{% endblock %}
